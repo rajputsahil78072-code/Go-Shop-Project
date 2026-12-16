@@ -1,7 +1,7 @@
 import Navbar from "../../../components/Elements/Navbar";
 import { MdFavoriteBorder, MdFavorite } from "react-icons/md";
 import { ProductQuantitySelectBox } from "../../../components/Form";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useGetSingleProductQuery } from "../api/getSingleProduct";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch } from "../../../app/store";
@@ -20,6 +20,7 @@ import { toast } from "react-toastify";
 const Product = () => {
     const { productId } = useParams();
     const dispatch = useDispatch<AppDispatch>();
+    const navigate = useNavigate();
     const [productQuantity, setProductQuantity] = useState<number>(1);
     const favorites = useSelector(selectFavorites);
     const [isFavorite, setIsFavorite] = useState<boolean>(
@@ -30,14 +31,47 @@ const Product = () => {
         data: product,
         isSuccess,
         isLoading,
+        isError,
     } = useGetSingleProductQuery(productId as string);
-    if (!isSuccess) {
-        return null;
+
+    if (isLoading) return <Spinner />;
+
+    if (isError || !isSuccess || !product) {
+        return (
+            <div className="container">
+                <Navbar />
+                <h3 className="text-xl font-semibold mt-8">Product not found</h3>
+                <button className="mt-4 bg-primary text-white rounded-md px-6 py-3" onClick={() => navigate("/products/shop")}>
+                    Continue shopping
+                </button>
+            </div>
+        );
     }
 
     const handleAddToCart = () => {
+        if (product.stockQuantity < 1) {
+            toast.error("Product is out of stock");
+            return;
+        }
+        if (productQuantity > product.stockQuantity) {
+            toast.error("Requested quantity is not available");
+            return;
+        }
         dispatch(addToCart({ product, quantity: productQuantity }));
         toast.success("Product added to the cart");
+    };
+
+    const handleBuyNow = () => {
+        if (product.stockQuantity < 1) {
+            toast.error("Product is out of stock");
+            return;
+        }
+        if (productQuantity > product.stockQuantity) {
+            toast.error("Requested quantity is not available");
+            return;
+        }
+        dispatch(addToCart({ product, quantity: productQuantity }));
+        navigate("/cart");
     };
 
     const handleFavoriteChange = () => {
@@ -67,7 +101,7 @@ const Product = () => {
                 />
                 <div>
                     <h3 className="font-semibold text-xl sm:text-3xl mb-1">{product.name}</h3>
-                    <h4 className="font-semibold text-lg sm:text-2xl mb-8">${product.price}</h4>
+                    <h4 className="font-semibold text-lg sm:text-2xl mb-8">₹{product.price}</h4>
                     <p className="text-secondary mb-8">{product.description}</p>
                     <div className="flex items-center mb-8">
                         <ProductQuantitySelectBox
@@ -89,12 +123,20 @@ const Product = () => {
                             )}
                         </div>
                     </div>
-                    <div className="flex items-center">
+                    <div className="flex flex-wrap items-center gap-2">
                         <button
+                            disabled={product.stockQuantity < 1}
                             onClick={handleAddToCart}
                             className="text-white rounded-md transition hover:bg-opacity-90 font-semibold text-sm py-3 px-4 sm:px-8 md:px-14 bg-primary mr-2 sm:mr-4"
                         >
               Add to cart
+                        </button>
+                        <button
+                            disabled={product.stockQuantity < 1}
+                            onClick={handleBuyNow}
+                            className="text-white rounded-md transition hover:bg-opacity-90 font-semibold text-sm py-3 px-4 sm:px-8 bg-orange-600 disabled:opacity-50"
+                        >
+                            Buy Now
                         </button>
                         <button onClick={handleFavoriteChange}>
                             {isFavorite ? (

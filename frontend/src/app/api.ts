@@ -1,7 +1,7 @@
 import axios from "axios";
 
 export const api = axios.create({
-    baseURL: import.meta.env.PROD 
-        ? import.meta.env.VITE_BACKEND_URL
+    baseURL: import.meta.env.PROD
+        ? ""
         : "http://localhost:3000"
 });

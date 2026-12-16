@@ -25,7 +25,7 @@ export const CheckoutSuccess = () => {
             </div>
             <h6 className="text-2xl mb-3.5">Payment Success!</h6>
             <h2 className="font-semibold text-4xl">
-          ${(sessionData.amount_total / 100).toFixed(2)}
+          ₹{(sessionData.amount_total / 100).toFixed(2)}
             </h2>
             <hr className="my-12 bg-customGradient h-px w-full" />
             <div className="w-full">

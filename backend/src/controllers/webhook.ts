@@ -2,49 +2,133 @@ import { Request, Response } from "express";
 import stripe from "../config/stripe";
 import prisma from "../config/prisma-client";
 import Stripe from "stripe";
+import { Prisma } from "@prisma/client";
 import { processOrderAddress } from "../utils/processOrderAddress";
 
 export const webhook = async (req: Request, res: Response) => {
-    const sig = req.headers["stripe-signature"] || "";
-    let event;
-    try {
-        event = stripe.webhooks.constructEvent(req.body, sig, process.env.ENDPOINT_SECRET || "");
-    } catch (err) {
-        return res.status(400).json(err);
+    const signature = req.headers["stripe-signature"];
+
+    if (!signature || typeof signature !== "string") {
+        return res.status(400).json({ message: "Missing Stripe signature" });
     }
 
-    // Handle the event
-    let order;
-    if (event.type === "checkout.session.completed") {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const lineItems = await stripe.checkout.sessions.listLineItems(session.id);
-        const items = await Promise.all(lineItems.data.map(async (lineItem) => {
-            const product = await prisma.product.findUnique({
-                where: {
-                    priceId: lineItem.price?.id 
+    let event: Stripe.Event;
+
+    try {
+        event = stripe.webhooks.constructEvent(
+            req.body,
+            signature,
+            process.env.ENDPOINT_SECRET || ""
+        );
+    } catch (error) {
+        return res.status(400).json({ message: "Invalid webhook signature" });
+    }
+
+    if (event.type !== "checkout.session.completed") {
+        return res.status(200).json({ received: true });
+    }
+
+    const session = event.data.object as Stripe.Checkout.Session;
+
+    if (session.payment_status !== "paid") {
+        return res.status(200).json({ received: true, message: "Payment not completed" });
+    }
+
+    try {
+        const existingOrder = await prisma.order.findUnique({
+            where: { sessionId: session.id }
+        });
+
+        if (existingOrder) {
+            return res.status(200).json({ received: true, message: "Order already exists" });
+        }
+
+        const userId = session.metadata?.customerId;
+        const cartItems = JSON.parse(session.metadata?.cartItems || "[]");
+
+        if (!userId || !Array.isArray(cartItems) || cartItems.length === 0) {
+            return res.status(400).json({ message: "Invalid checkout metadata" });
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { firebaseId: userId }
+        });
+
+        if (!user) {
+            return res.status(400).json({ message: "Customer account not found" });
+        }
+
+        const shippingAddress =
+            session.shipping_details?.address ||
+            session.customer_details?.address ||
+            null;
+
+        if (!shippingAddress) {
+            return res.status(400).json({ message: "Shipping address is missing" });
+        }
+
+        const order = await prisma.$transaction(async (tx) => {
+            const orderItems = [];
+
+            for (const item of cartItems) {
+                if (
+                    typeof item.productId !== "string" ||
+                    !Number.isSafeInteger(item.quantity) ||
+                    item.quantity < 1
+                ) {
+                    throw new Error("Invalid order item");
+                }
+
+                const product = await tx.product.findUnique({
+                    where: { id: item.productId }
+                });
+
+                if (!product) {
+                    throw new Error(`Product ${item.productId} not found`);
+                }
+
+                const stockUpdate = await tx.product.updateMany({
+                    where: {
+                        id: product.id,
+                        stockQuantity: { gte: item.quantity }
+                    },
+                    data: {
+                        stockQuantity: { decrement: item.quantity }
+                    }
+                });
+
+                if (stockUpdate.count !== 1) {
+                    throw new Error(`Insufficient stock for ${product.name}`);
+                }
+
+                orderItems.push({
+                    productId: product.id,
+                    name: product.name,
+                    price: product.price,
+                    image: product.image,
+                    quantity: item.quantity
+                });
+            }
+
+            return tx.order.create({
+                data: {
+                    amount: (session.amount_total || 0) / 100,
+                    userId,
+                    items: orderItems as Prisma.InputJsonValue,
+                    country: shippingAddress.country || "",
+                    address: processOrderAddress(shippingAddress as Stripe.Address),
+                    sessionId: session.id,
+                    createdAt: new Date(session.created * 1000)
                 }
             });
-            return { product, quantity: lineItem.quantity };
-        }));
-
-
-
-        order = await prisma.order.create({
-            data: {
-                amount: (session.amount_total || 0) / 100,
-                userId: session.metadata?.customerId || "",
-                items,
-                country: session.customer_details?.address?.country || "",
-                address: processOrderAddress(session.customer_details?.address as Stripe.Address | null),
-                sessionId: session.id,
-                createdAt: new Date(session.created)
-            }
         });
-    }
-    
-    if (order) {
-        return res.status(201).json(order);
-    }
 
-    res.status(200).json({ message: "Event received and processed!" });
+        return res.status(200).json({
+            received: true,
+            orderId: order.id
+        });
+    } catch (error) {
+        console.error("Stripe webhook processing failed:", error);
+        return res.status(500).json({ message: "Order processing failed" });
+    }
 };

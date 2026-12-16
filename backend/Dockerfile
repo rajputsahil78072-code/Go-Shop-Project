@@ -1,54 +1,39 @@
-# syntax = docker/dockerfile:1
+FROM node:20-bookworm-slim AS build
 
-# Adjust NODE_VERSION as desired
-ARG NODE_VERSION=18.16.0
-FROM node:${NODE_VERSION}-slim as base
-
-LABEL fly_launch_runtime="Node.js/Prisma"
-
-# Node.js/Prisma app lives here
 WORKDIR /app
 
-# Set production environment
-ENV NODE_ENV="production"
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    python3 \
+    pkg-config \
+    libvips-dev \
+    openssl \
+    && rm -rf /var/lib/apt/lists/*
 
-
-# Throw-away build stage to reduce size of final image
-FROM base as build
-
-# Install packages needed to build node modules
-RUN apt-get update -qq && \
-    apt-get install -y build-essential openssl pkg-config python-is-python3
-
-# Install node modules
-COPY --link package-lock.json package.json ./
+COPY package*.json ./
 RUN npm ci --include=dev
 
-# Generate Prisma Client
-COPY --link prisma .
+COPY prisma ./prisma
 RUN npx prisma generate
 
-# Copy application code
-COPY --link . .
-
-# Build application
+COPY . .
 RUN npm run build
 
-# Remove development dependencies
 RUN npm prune --omit=dev
 
+FROM node:20-bookworm-slim
 
-# Final stage for app image
-FROM base
+WORKDIR /app
 
-# Install packages needed for deployment
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y openssl && \
-    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+ENV NODE_ENV=production
 
-# Copy built application
+RUN apt-get update && apt-get install -y \
+    openssl \
+    libvips42 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app /app
 
-# Start the server by default, this can be overwritten at runtime
 EXPOSE 3000
-CMD [ "npm", "run", "start" ]
+
+CMD ["npm", "run", "start"]

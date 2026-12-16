@@ -3,3 +3,24 @@ node_modules/
 .vscode/
 dist/
 serviceAccountKey.json
+# Environment secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Dependencies and builds
+node_modules/
+dist/
+coverage/
+
+# Credentials and certificates
+serviceAccountKey.json
+**/serviceAccountKey.json
+*.pem
+*.key
+
+# Local backups
+*.backup
+*.backup.*

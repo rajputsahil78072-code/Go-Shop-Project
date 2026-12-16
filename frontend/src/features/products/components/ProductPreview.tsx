@@ -49,7 +49,7 @@ export const ProductPreview = (props: IProduct) => {
                     <Link to={`/products/${props.id}`}>Detail</Link>
                 </p>
                 <h5 className="font-semibold text-xl mb-1">{props.name}</h5>
-                <h6 className="font-semibold mb-1">${props.price}</h6>
+                <h6 className="font-semibold mb-1">₹{props.price}</h6>
             </div>
         </div>
     );
