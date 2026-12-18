@@ -73,15 +73,40 @@ pipeline {
                         credentialsId: 'goshop-ec2-ssh',
                         keyFileVariable: 'SSH_KEY',
                         usernameVariable: 'SSH_USER'
+                    ),
+                    string(
+                        credentialsId: 'goshop-aws-access-key-id',
+                        variable: 'AWS_ACCESS_KEY_ID'
+                    ),
+                    string(
+                        credentialsId: 'goshop-aws-secret-access-key',
+                        variable: 'AWS_SECRET_ACCESS_KEY'
                     )
                 ]) {
                     sh '''
                         set -eu
 
+                        export AWS_DEFAULT_REGION="ap-southeast-2"
+
+                        echo "===== FETCHING EC2 PUBLIC IP ====="
+
+                        EC2_HOST=$(aws ec2 describe-instances \
+                            --instance-ids i-05a895df8551b7bea \
+                            --region "$AWS_DEFAULT_REGION" \
+                            --query "Reservations[0].Instances[0].PublicIpAddress" \
+                            --output text)
+
+                        if [ -z "$EC2_HOST" ] || [ "$EC2_HOST" = "None" ]; then
+                            echo "ERROR: EC2 public IP not found"
+                            exit 1
+                        fi
+
+                        echo "Current EC2 IP: $EC2_HOST"
+
                         ssh -i "$SSH_KEY" \
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=yes \
-                            "$SSH_USER@3.106.226.249" '
+                            "$SSH_USER@$EC2_HOST" '
                                 set -eu
                                 cd /home/ubuntu/Go-Shop-Project
 
@@ -100,6 +125,7 @@ pipeline {
 
                                 echo "===== API HEALTH ====="
                                 API_READY=0
+
                                 for attempt in $(seq 1 18); do
                                     if curl -fsS --max-time 5 \
                                         http://localhost/products > /dev/null; then
