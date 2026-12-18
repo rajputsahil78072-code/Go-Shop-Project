@@ -55,7 +55,7 @@ export const OrderPreview = (props: IOrder) => {
                                             className="w-16 h-16 rounded-md object-cover mr-4"
                                         />
                                         <p className="font-bold">
-                                            <Link to={`/products/₹{item.product.id}`}>
+                                            <Link to={`/products/${item.product.id}`}>
                                                 {item.product.name}
                                             </Link>
                                         </p>
