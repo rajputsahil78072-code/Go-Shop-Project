@@ -21,6 +21,12 @@ pipeline {
             }
         }
 
+        stage('Install Root Tooling') {
+            steps {
+                sh 'npm ci'
+            }
+        }
+
         stage('Frontend Lint and Build') {
             steps {
                 dir('frontend') {
