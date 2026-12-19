@@ -21,6 +21,30 @@ pipeline {
             }
         }
 
+        stage('Verify AWS Credentials') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'goshop-aws-access-key-id',
+                        variable: 'AWS_ACCESS_KEY_ID'
+                    ),
+                    string(
+                        credentialsId: 'goshop-aws-secret-access-key',
+                        variable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        export AWS_DEFAULT_REGION="ap-southeast-2"
+
+                        echo "===== VERIFYING AWS IDENTITY ====="
+                        aws sts get-caller-identity
+                        echo "AWS CREDENTIALS VERIFIED"
+                    '''
+                }
+            }
+        }
+
         stage('Install Root Tooling') {
             steps {
                 sh 'npm ci'
@@ -154,6 +178,7 @@ pipeline {
         success {
             echo 'GoShop CI/CD Pipeline completed successfully.'
         }
+
         failure {
             echo 'GoShop CI/CD Pipeline failed. Check the failed stage.'
         }
