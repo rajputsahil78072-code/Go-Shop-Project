@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -6,6 +7,11 @@ pipeline {
         disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
         skipDefaultCheckout(true)
+    }
+
+    environment {
+        AWS_DEFAULT_REGION = 'ap-southeast-2'
+        EC2_HOST = '3.107.193.154'
     }
 
     stages {
@@ -35,8 +41,6 @@ pipeline {
                 ]) {
                     sh '''
                         set -e
-                        export AWS_DEFAULT_REGION="ap-southeast-2"
-
                         echo "===== VERIFYING AWS IDENTITY ====="
                         aws sts get-caller-identity
                         echo "AWS CREDENTIALS VERIFIED"
@@ -97,35 +101,13 @@ pipeline {
                         credentialsId: 'goshop-ec2-ssh',
                         keyFileVariable: 'SSH_KEY',
                         usernameVariable: 'SSH_USER'
-                    ),
-                    string(
-                        credentialsId: 'goshop-aws-access-key-id',
-                        variable: 'AWS_ACCESS_KEY_ID'
-                    ),
-                    string(
-                        credentialsId: 'goshop-aws-secret-access-key',
-                        variable: 'AWS_SECRET_ACCESS_KEY'
                     )
                 ]) {
                     sh '''
                         set -eu
 
-                        export AWS_DEFAULT_REGION="ap-southeast-2"
-
-                        echo "===== FETCHING EC2 PUBLIC IP ====="
-
-                        EC2_HOST=$(aws ec2 describe-instances \
-                            --instance-ids i-05a895df8551b7bea \
-                            --region "$AWS_DEFAULT_REGION" \
-                            --query "Reservations[0].Instances[0].PublicIpAddress" \
-                            --output text)
-
-                        if [ -z "$EC2_HOST" ] || [ "$EC2_HOST" = "None" ]; then
-                            echo "ERROR: EC2 public IP not found"
-                            exit 1
-                        fi
-
-                        echo "Current EC2 IP: $EC2_HOST"
+                        echo "===== EC2 DEPLOYMENT ====="
+                        echo "EC2 IP: $EC2_HOST"
 
                         ssh -i "$SSH_KEY" \
                             -o BatchMode=yes \
@@ -139,9 +121,13 @@ pipeline {
                                     exit 1
                                 fi
 
+                                echo "===== PULLING LATEST CODE ====="
                                 git pull --ff-only origin main
 
+                                echo "===== VALIDATING DOCKER COMPOSE ====="
                                 sudo docker compose config --quiet
+
+                                echo "===== DEPLOYING APPLICATION ====="
                                 sudo docker compose up -d --build
 
                                 echo "===== WEBSITE HEALTH ====="
@@ -165,7 +151,9 @@ pipeline {
                                     exit 1
                                 fi
 
+                                echo "===== CONTAINER STATUS ====="
                                 sudo docker compose ps
+
                                 echo "DEPLOYMENT SUCCESSFUL"
                             '
                     '''
