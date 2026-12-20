@@ -15,9 +15,7 @@ services:
       retries: 10
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:backend-${IMAGE_TAG}
     container_name: goshop-backend
     restart: unless-stopped
     env_file:
@@ -25,7 +23,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      FRONTEND_URL: http://3.106.226.249
+      FRONTEND_URL: http://3.107.193.154
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@db:3306/goshop_db
     command: sh -c "npx prisma migrate deploy && npm run start"
     depends_on:
@@ -33,9 +31,7 @@ services:
         condition: service_healthy
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
+    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:frontend-${IMAGE_TAG}
     container_name: goshop-frontend
     restart: unless-stopped
     ports:
