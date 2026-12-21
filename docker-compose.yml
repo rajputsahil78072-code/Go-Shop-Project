@@ -15,7 +15,7 @@ services:
       retries: 10
 
   backend:
-    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:backend-${IMAGE_TAG}
+    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:backend-${BACKEND_IMAGE_TAG:?Backend tag required}
     container_name: goshop-backend
     restart: unless-stopped
     env_file:
@@ -31,7 +31,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:frontend-${IMAGE_TAG}
+    image: 094528137108.dkr.ecr.ap-southeast-2.amazonaws.com/goshop:frontend-${FRONTEND_IMAGE_TAG:?Frontend tag required}
     container_name: goshop-frontend
     restart: unless-stopped
     ports:
