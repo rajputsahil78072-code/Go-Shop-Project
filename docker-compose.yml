@@ -23,7 +23,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      FRONTEND_URL: http://3.107.193.154
+      FRONTEND_URL: ${FRONTEND_URL:?Frontend URL required}
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@db:3306/goshop_db
     command: sh -c "npx prisma migrate deploy && npm run start"
     depends_on:

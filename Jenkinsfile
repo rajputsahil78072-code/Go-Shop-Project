@@ -10,7 +10,7 @@ pipeline {
 
     environment {
         AWS_DEFAULT_REGION = 'ap-southeast-2'
-        EC2_HOST = '3.107.193.154'
+        EC2_INSTANCE_ID = 'i-05a895df8551b7bea'
         ECR_REGISTRY = '094528137108.dkr.ecr.ap-southeast-2.amazonaws.com'
         ECR_REPOSITORY = 'goshop'
     }
@@ -20,6 +20,36 @@ pipeline {
             steps {
                 checkout scm
                 sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Detect EC2 Public IP') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'goshop-aws-access-key-id',
+                           variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'goshop-aws-secret-access-key',
+                           variable: 'AWS_SECRET_ACCESS_KEY')
+                ]) {
+                    script {
+                        env.EC2_HOST = sh(
+                            script: '''
+                                aws ec2 describe-instances \
+                                    --region "$AWS_DEFAULT_REGION" \
+                                    --instance-ids "$EC2_INSTANCE_ID" \
+                                    --query 'Reservations[0].Instances[0].PublicIpAddress' \
+                                    --output text
+                            ''',
+                            returnStdout: true
+                        ).trim()
+
+                        if (!env.EC2_HOST || env.EC2_HOST == 'None') {
+                            error('EC2 public IP not found. Check EC2 instance state.')
+                        }
+
+                        echo "Current EC2 Public IP: ${env.EC2_HOST}"
+                    }
+                }
             }
         }
 
@@ -69,9 +99,8 @@ pipeline {
                         FRONTEND="$ECR_REGISTRY/$ECR_REPOSITORY:frontend-$BUILD_NUMBER"
                         BACKEND="$ECR_REGISTRY/$ECR_REPOSITORY:backend-$BUILD_NUMBER"
 
-                        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" > .ecr-login
-                        docker login --username AWS --password-stdin "$ECR_REGISTRY" < .ecr-login
-                        rm -f .ecr-login
+                        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
+                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
 
                         docker build -t "$FRONTEND" ./frontend
                         docker build -t "$BACKEND" ./backend
@@ -101,8 +130,9 @@ pipeline {
                         ssh -i "$SSH_KEY" \
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=yes \
+                            -o ConnectTimeout=15 \
                             "$SSH_USER@$EC2_HOST" \
-                            "BUILD_TAG_NUMBER='$BUILD_NUMBER' DEPLOY_COMMIT='$COMMIT' ECR_REGISTRY='$ECR_REGISTRY' AWS_DEFAULT_REGION='$AWS_DEFAULT_REGION' bash -s" <<'REMOTE'
+                            "BUILD_TAG_NUMBER='$BUILD_NUMBER' DEPLOY_COMMIT='$COMMIT' ECR_REGISTRY='$ECR_REGISTRY' AWS_DEFAULT_REGION='$AWS_DEFAULT_REGION' FRONTEND_URL='http://$EC2_HOST' bash -s" <<'REMOTE'
 set -eu
 cd /home/ubuntu/Go-Shop-Project
 
@@ -116,11 +146,13 @@ git merge --ff-only "$DEPLOY_COMMIT"
 
 export FRONTEND_IMAGE_TAG="$BUILD_TAG_NUMBER"
 export BACKEND_IMAGE_TAG="$BUILD_TAG_NUMBER"
+export FRONTEND_URL
 
 compose() {
     sudo env \
         FRONTEND_IMAGE_TAG="$FRONTEND_IMAGE_TAG" \
         BACKEND_IMAGE_TAG="$BACKEND_IMAGE_TAG" \
+        FRONTEND_URL="$FRONTEND_URL" \
         docker compose "$@"
 }
 
