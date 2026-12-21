@@ -57,7 +57,8 @@ export const createCheckoutSession = async (
 
         const normalizedItems = cartItems.map((item: any) => ({
             productId: String(item.productId || ""),
-            quantity: Number(item.quantity)
+            quantity: Number(item.quantity),
+            ...(item.variantId ? { variantId: String(item.variantId) } : {})
         }));
 
         for (const item of normalizedItems) {
@@ -65,50 +66,112 @@ export const createCheckoutSession = async (
                 !item.productId ||
                 !Number.isSafeInteger(item.quantity) ||
                 item.quantity < 1 ||
-                item.quantity > 20
+                item.quantity > 20 ||
+                (item.variantId !== undefined && !item.variantId)
             ) {
                 return res.status(400).json({ message: "Invalid cart item" });
             }
         }
 
-        const productIds = normalizedItems.map((item) => item.productId);
+        const itemKeys = normalizedItems.map(
+            item => `${item.productId}:${item.variantId || "legacy"}`
+        );
 
-        if (new Set(productIds).size !== productIds.length) {
-            return res.status(400).json({ message: "Duplicate cart products are not allowed" });
+        if (new Set(itemKeys).size !== itemKeys.length) {
+            return res.status(400).json({
+                message: "Duplicate product variants are not allowed"
+            });
         }
+
+        const productIds = [...new Set(normalizedItems.map(item => item.productId))];
 
         const products = await prisma.product.findMany({
-            where: { id: { in: productIds } }
+            where: { id: { in: productIds } },
+            include: { variants: true }
         });
 
-        if (products.length !== normalizedItems.length) {
-            return res.status(400).json({ message: "One or more products are unavailable" });
+        if (products.length !== productIds.length) {
+            return res.status(400).json({
+                message: "One or more products are unavailable"
+            });
         }
 
-        const lineItems = normalizedItems.map((item) => {
-            const product = products.find((p) => p.id === item.productId);
+        const lineItems = [];
 
-            if (!product || product.stockQuantity < item.quantity) {
-                throw new Error(`Insufficient stock for product ${item.productId}`);
+        for (const item of normalizedItems) {
+            const product = products.find(p => p.id === item.productId);
+
+            if (!product) {
+                return res.status(400).json({ message: "Product is unavailable" });
+            }
+
+            let productName = product.name;
+
+            if (item.variantId) {
+                const variant = product.variants.find(
+                    v => v.id === item.variantId
+                );
+
+                if (!variant) {
+                    return res.status(400).json({
+                        message: `Selected variant is invalid for ${product.name}`
+                    });
+                }
+
+                if (variant.stockQuantity < item.quantity) {
+                    return res.status(400).json({
+                        message: `Insufficient stock for ${product.name}`
+                    });
+                }
+
+                const options = [
+                    variant.size ? `Size: ${variant.size}` : "",
+                    variant.color ? `Color: ${variant.color}` : ""
+                ].filter(Boolean).join(", ");
+
+                if (options) productName += ` (${options})`;
+            } else {
+                if (product.variants.length > 0) {
+                    return res.status(400).json({
+                        message: `Please select a variant for ${product.name}`
+                    });
+                }
+
+                if (product.stockQuantity < item.quantity) {
+                    return res.status(400).json({
+                        message: `Insufficient stock for ${product.name}`
+                    });
+                }
             }
 
             const unitAmount = Math.round(product.price * 100);
 
             if (!Number.isSafeInteger(unitAmount) || unitAmount < 1) {
-                throw new Error(`Invalid price for product ${item.productId}`);
+                return res.status(400).json({
+                    message: `Invalid price for ${product.name}`
+                });
             }
 
-            return {
+            lineItems.push({
                 quantity: item.quantity,
                 price_data: {
                     currency: "inr",
                     unit_amount: unitAmount,
                     product_data: {
-                        name: product.name
+                        name: productName
                     }
                 }
-            };
-        });
+            });
+        }
+
+        const cartMetadata = JSON.stringify(normalizedItems);
+
+        // Stripe allows a maximum of 500 characters per metadata value.
+        if (cartMetadata.length > 500) {
+            return res.status(400).json({
+                message: "Cart details are too large for checkout. Please reduce the number of cart items."
+            });
+        }
 
         const session = await stripe.checkout.sessions.create({
             mode: "payment",
@@ -124,7 +187,7 @@ export const createCheckoutSession = async (
                 `${process.env.FRONTEND_URL || "http://localhost:5173"}/cart?payment=cancelled`,
             metadata: {
                 customerId: req.uid || "",
-                cartItems: JSON.stringify(normalizedItems)
+                cartItems: cartMetadata
             }
         });
 

@@ -1,7 +1,7 @@
+import path from "path";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-dotenv.config({ path: "../.env" });
 import { errorMiddleware } from "./middleware/errorMiddleware";
 import productRoutes from "./routes/products";
 import usersRoutes from "./routes/users";
@@ -10,8 +10,9 @@ import ordersRoutes from "./routes/orders";
 import authRoutes from "./routes/auth";
 import categoryRoutes from "./routes/category";
 import { webhook } from "./controllers/webhook";
-import path from "path";
 import { v2 as cloudinary } from "cloudinary";
+
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
 const app = express();
 const PORT = process.env.PORT || 3000;

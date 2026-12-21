@@ -4,8 +4,8 @@ generator client {
 }
 
 datasource db {
-  provider     = "mysql"
-  url          = env("DATABASE_URL")
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 model User {
@@ -23,19 +23,33 @@ enum Role {
 }
 
 model Product {
-  id            String    @unique
+  id            String           @unique
   name          String
-  description   String    @db.Text
+  description   String           @db.Text
   price         Float
   stockQuantity Int
   image         String
-  category      Category? @relation(fields: [categoryId], references: [id], onUpdate: Cascade)
+  category      Category?        @relation(fields: [categoryId], references: [id], onUpdate: Cascade)
   categoryId    Int?
-  priceId       String    @unique
-  createdAt     DateTime  @default(now())
+  priceId       String           @unique
+  createdAt     DateTime         @default(now())
+  variants      ProductVariant[]
 
   @@fulltext([name])
   @@fulltext([name, description])
+}
+
+model ProductVariant {
+  id            String  @id @default(cuid())
+  productId     String
+  size          String?
+  color         String?
+  stockQuantity Int
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([productId, size, color])
+  @@index([productId])
 }
 
 model Category {

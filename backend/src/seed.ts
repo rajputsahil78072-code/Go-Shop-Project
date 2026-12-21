@@ -1,7 +1,8 @@
+import path from "path";
 import { randProduct } from "@ngneat/falso";
 import prisma from "./config/prisma-client";
 import dotenv from "dotenv";
-dotenv.config({ path: "../.env" });
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
 import Stripe from "stripe";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {

@@ -14,7 +14,6 @@ type Props = {
 
 const CartProductsList = ({ context = "cart" }: Props) => {
     const cartItems = useSelector(selectCartItems);
-
     const dispatch = useDispatch<AppDispatch>();
 
     if (cartItems.length === 0) {
@@ -32,65 +31,94 @@ const CartProductsList = ({ context = "cart" }: Props) => {
 
     return (
         <div className="flex flex-col space-y-5 w-full">
-            {cartItems.map(({ product, quantity }) => (
-                <div key={product.id} className="flex gap-4 sm:gap-6 bg-white rounded-xl border p-4">
-                    <Link to="/" className="shrink-0 w-28 sm:w-40">
-                        <img
-                            className="w-full h-32 sm:h-40 rounded-lg object-cover"
-                            src={product.image as string}
-                            alt={product.name}
-                        />
-                    </Link>
+            {cartItems.map(({ product, quantity, variant }) => {
+                const availableStock = variant?.stockQuantity ?? product.stockQuantity;
+                const variantKey = variant?.id || `${variant?.size || ""}-${variant?.color || ""}`;
+                const itemKey = `${product.id}-${variantKey}`;
 
-                    <div className="flex flex-col flex-1 min-w-0">
-                        <div className="flex justify-between gap-2">
-                            <Link to="/" className="font-semibold text-base sm:text-lg hover:text-primary">
-                                {product.name}
-                            </Link>
-                            {context === "cart" && (
-                                <button
-                                    onClick={() => dispatch(removeFromCart({ id: product.id }))}
-                                    className="text-gray-500 hover:text-red-600"
-                                    aria-label="Remove product"
-                                >
-                                    <RxCross1 />
-                                </button>
-                            )}
-                        </div>
+                return (
+                    <div key={itemKey} className="flex gap-4 sm:gap-6 bg-white rounded-xl border p-4">
+                        <Link to={`/products/${product.id}`} className="shrink-0 w-28 sm:w-40">
+                            <img
+                                className="w-full h-32 sm:h-40 rounded-lg object-cover"
+                                src={product.image as string}
+                                alt={product.name}
+                            />
+                        </Link>
 
-                        <p className="text-xl font-bold mt-2">₹{product.price}</p>
+                        <div className="flex flex-col flex-1 min-w-0">
+                            <div className="flex justify-between gap-2">
+                                <Link to={`/products/${product.id}`} className="font-semibold text-base sm:text-lg hover:text-primary">
+                                    {product.name}
+                                </Link>
 
-                        {context === "cart" && (
-                            <div className="mt-3">
-                                <ProductQuantitySelectBox
-                                    quantity={quantity}
-                                    handleQuantityChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                                        dispatch(addToCart({
-                                            product,
-                                            quantity: Number(event.target.value)
-                                        }))
-                                    }
-                                    stockQuantity={product.stockQuantity}
-                                />
+                                {context === "cart" && (
+                                    <button
+                                        onClick={() => dispatch(removeFromCart({
+                                            id: product.id,
+                                            variantId: variant?.id
+                                        }))}
+                                        className="text-gray-500 hover:text-red-600"
+                                        aria-label="Remove item"
+                                    >
+                                        <RxCross1 />
+                                    </button>
+                                )}
                             </div>
-                        )}
 
-                        <div className="mt-auto pt-3 text-sm">
-                            {product.stockQuantity > 0 ? (
-                                <span className="flex items-center text-green-700">
-                                    <FcCheckmark className="mr-1" /> In Stock
-                                </span>
-                            ) : (
-                                <span className="text-red-600">Out of Stock</span>
+                            <p className="text-xl font-bold mt-2">₹{product.price.toFixed(2)}</p>
+
+                            {(variant?.size || variant?.color) && (
+                                <div className="flex flex-wrap gap-2 mt-2 text-sm">
+                                    {variant.size && (
+                                        <span className="bg-gray-100 rounded-md px-2 py-1">
+                                            Size: <strong>{variant.size}</strong>
+                                        </span>
+                                    )}
+                                    {variant.color && (
+                                        <span className="bg-gray-100 rounded-md px-2 py-1">
+                                            Color: <strong>{variant.color}</strong>
+                                        </span>
+                                    )}
+                                </div>
                             )}
+
+                            {context === "cart" && (
+                                <div className="mt-3">
+                                    <ProductQuantitySelectBox
+                                        quantity={quantity}
+                                        handleQuantityChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                                            dispatch(addToCart({
+                                                product,
+                                                variant,
+                                                quantity: Number(event.target.value)
+                                            }))
+                                        }
+                                        stockQuantity={availableStock}
+                                    />
+                                </div>
+                            )}
+
+                            <div className="mt-auto pt-3 text-sm">
+                                {availableStock > 0 ? (
+                                    <span className="flex items-center text-green-700">
+                                        <FcCheckmark className="mr-1" /> In Stock
+                                    </span>
+                                ) : (
+                                    <span className="text-red-600">Out of Stock</span>
+                                )}
+                                <span className="text-secondary ml-2">
+                                    ({availableStock} available)
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="hidden sm:block text-right font-semibold whitespace-nowrap">
+                            ₹{(product.price * quantity).toFixed(2)}
                         </div>
                     </div>
-
-                    <div className="hidden sm:block text-right font-semibold whitespace-nowrap">
-                        ₹{(product.price * quantity).toFixed(2)}
-                    </div>
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 };

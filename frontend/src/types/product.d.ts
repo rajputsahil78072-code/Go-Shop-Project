@@ -1,5 +1,12 @@
+interface IProductVariant {
+    id?: string;
+    size: string | null;
+    color: string | null;
+    stockQuantity: number;
+}
+
 interface IProduct {
-    id:  string;
+    id: string;
     priceId: string;
     name: string;
     description: string;
@@ -8,4 +15,5 @@ interface IProduct {
     image: string | Blob;
     categoryId: number;
     createdAt: Date;
+    variants?: IProductVariant[];
 }

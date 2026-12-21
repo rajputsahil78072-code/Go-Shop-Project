@@ -2,18 +2,37 @@ import Navbar from "../../../components/Elements/Navbar";
 import { useSelector } from "react-redux";
 import { selectCartItems } from "../cartSlice";
 import { useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import CheckoutTotalPrice from "../components/CheckoutTotalPrice";
 import CartProductsList from "../components/CartProductsList";
+import { useStripeCheckout } from "../../checkout/hooks/useStripeCheckout";
 
 const Cart = () => {
     const cartItems = useSelector(selectCartItems);
-    const navigate = useNavigate();
+    const { checkout, isPending } = useStripeCheckout();
 
-    const cartTotalPrice = useMemo(() =>
-        Number(cartItems.reduce(
-            (total, item) => total + item.quantity * item.product.price, 0
-        ).toFixed(2)), [cartItems]);
+    const cartTotalPrice = useMemo(
+        () =>
+            Number(
+                cartItems.reduce(
+                    (total, item) => total + item.quantity * item.product.price,
+                    0
+                ).toFixed(2)
+            ),
+        [cartItems]
+    );
+
+    const handleCheckout = () => {
+        const checkoutItems = cartItems.map(item => ({
+            productId: item.product.id,
+            quantity: item.quantity,
+            ...(item.variant?.id
+                ? { variantId: item.variant.id }
+                : {})
+        }));
+
+        void checkout(checkoutItems);
+    };
 
     return (
         <div className="container min-h-screen">
@@ -21,10 +40,18 @@ const Cart = () => {
 
             <div className="flex justify-between items-center mb-7">
                 <div>
-                    <h3 className="font-bold text-2xl sm:text-3xl">My Shopping Cart</h3>
-                    <p className="text-secondary mt-1">{cartItems.length} different product(s)</p>
+                    <h3 className="font-bold text-2xl sm:text-3xl">
+                        My Shopping Cart
+                    </h3>
+                    <p className="text-secondary mt-1">
+                        {cartItems.length} different product(s)
+                    </p>
                 </div>
-                <Link to="/products/shop" className="text-primary font-medium hover:underline">
+
+                <Link
+                    to="/products/shop"
+                    className="text-primary font-medium hover:underline"
+                >
                     Continue Shopping
                 </Link>
             </div>
@@ -38,13 +65,17 @@ const Cart = () => {
                     <div className="w-full lg:w-[360px] lg:sticky lg:top-5">
                         <CheckoutTotalPrice amount={cartTotalPrice}>
                             <button
-                                onClick={() => navigate("/checkout/demo")}
-                                className="mt-5 text-white rounded-lg w-full py-3.5 font-semibold bg-primary hover:opacity-90 transition"
+                                onClick={handleCheckout}
+                                disabled={isPending}
+                                className="mt-5 text-white rounded-lg w-full py-3.5 font-semibold bg-primary hover:opacity-90 transition disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                                Proceed to Checkout →
+                                {isPending
+                                    ? "Connecting to Stripe..."
+                                    : "Proceed to Secure Checkout →"}
                             </button>
+
                             <p className="text-xs text-secondary text-center mt-3">
-                                Secure demo checkout · No real payment
+                                Secure payment powered by Stripe
                             </p>
                         </CheckoutTotalPrice>
                     </div>

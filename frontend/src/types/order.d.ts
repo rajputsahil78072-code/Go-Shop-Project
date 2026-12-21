@@ -1,16 +1,22 @@
 interface IOrderItem {
-    productId: string;
+    productId?: string;
+    variantId?: string | null;
+    size?: string | null;
+    color?: string | null;
+    name?: string;
+    price?: number;
+    image?: string;
     quantity: number;
+
+    // Backward compatibility with older orders
+    product?: IProduct;
 }
 
 interface IOrder {
-    id: int;
+    id: number | string;
     amount: number;
     userId: string;
-    items: {
-        product: IProduct;
-        quantity: number;
-    }[];
+    items: IOrderItem[];
     user?: User;
     address: string;
     country: string;

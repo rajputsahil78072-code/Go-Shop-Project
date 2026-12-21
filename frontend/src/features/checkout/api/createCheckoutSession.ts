@@ -4,16 +4,22 @@ import { api } from "../../../app/api";
 interface CheckoutCartItem {
     productId: string;
     quantity: number;
+    variantId?: string;
 }
 
 interface CheckoutSessionRequest {
     cartItems: CheckoutCartItem[];
 }
 
+interface CheckoutSessionResponse {
+    sessionId: string;
+    url: string;
+}
+
 const createCheckoutSession = (
     sessionData: CheckoutSessionRequest,
     token: string
-): Promise<{ sessionId: string }> => {
+): Promise<CheckoutSessionResponse> => {
     return api.post("/checkout/create-session", sessionData, {
         headers: {
             Authorization: `Bearer ${token}`
