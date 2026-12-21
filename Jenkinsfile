@@ -46,36 +46,31 @@ pipeline {
             }
         }
 
-        stage('Install Root Tooling') {
-            steps {
-                sh '''
-                    set -e
-                    npm ci
-                '''
-            }
-        }
-
-        stage('Frontend Lint and Build') {
-            steps {
-                dir('frontend') {
-                    sh '''
-                        set -e
-                        npm ci
-                        npm run lint
-                        npm run build
-                    '''
+        stage('Parallel Application Builds') {
+            parallel {
+                stage('Frontend Lint and Build') {
+                    steps {
+                        dir('frontend') {
+                            sh '''
+                                set -e
+                                npm ci
+                                npm run lint
+                                npm run build
+                            '''
+                        }
+                    }
                 }
-            }
-        }
 
-        stage('Backend TypeScript Build') {
-            steps {
-                dir('backend') {
-                    sh '''
-                        set -e
-                        npm ci
-                        npm run build
-                    '''
+                stage('Backend TypeScript Build') {
+                    steps {
+                        dir('backend') {
+                            sh '''
+                                set -e
+                                npm ci
+                                npm run build
+                            '''
+                        }
+                    }
                 }
             }
         }

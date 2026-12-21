@@ -24,3 +24,4 @@ serviceAccountKey.json
 # Local backups
 *.backup
 *.backup.*
+*.before-variant-id-fix
