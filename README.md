@@ -169,3 +169,12 @@ Latest CI/CD pipeline trigger verification.
 Jenkins automatic trigger test - Fri Dec 18 09:48:18 UTC 2026
 
 Automatic Jenkins trigger verification after SCM checkout update.
+
+## CI/CD Deployment
+
+GoShop uses Jenkins for automated CI/CD.
+
+- Jenkins builds the frontend and backend Docker images.
+- Docker images are pushed to Amazon ECR.
+- Jenkins deploys updated images to the AWS EC2 instance.
+- Docker Compose manages the application containers.
