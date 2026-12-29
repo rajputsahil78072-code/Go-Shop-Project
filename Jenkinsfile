@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -5,7 +6,6 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
         timeout(time: 60, unit: 'MINUTES')
-        skipDefaultCheckout(true)
     }
 
     environment {
@@ -16,6 +16,7 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -23,13 +24,74 @@ pipeline {
             }
         }
 
-        stage('Detect EC2 Public IP') {
+        stage('Code Quality') {
+            parallel {
+                stage('Frontend') {
+                    steps {
+                        dir('frontend') {
+                            sh '''
+                                npm ci
+                                npm run lint
+                                npm test --if-present
+                            '''
+                        }
+                    }
+                }
+
+                stage('Backend') {
+                    steps {
+                        dir('backend') {
+                            sh '''
+                                npm ci
+                                npm test --if-present
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Build and Push Docker Images') {
             steps {
                 withCredentials([
                     string(credentialsId: 'goshop-aws-access-key-id',
                            variable: 'AWS_ACCESS_KEY_ID'),
                     string(credentialsId: 'goshop-aws-secret-access-key',
                            variable: 'AWS_SECRET_ACCESS_KEY')
+                ]) {
+                    sh '''
+                        set -e
+
+                        FRONTEND_IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:frontend-$BUILD_NUMBER"
+                        BACKEND_IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:backend-$BUILD_NUMBER"
+
+                        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
+                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+                        docker build -t "$FRONTEND_IMAGE" ./frontend
+                        docker build -t "$BACKEND_IMAGE" ./backend
+
+                        docker push "$FRONTEND_IMAGE"
+                        docker push "$BACKEND_IMAGE"
+
+                        docker logout "$ECR_REGISTRY"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to EC2') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'goshop-aws-access-key-id',
+                           variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'goshop-aws-secret-access-key',
+                           variable: 'AWS_SECRET_ACCESS_KEY'),
+                    sshUserPrivateKey(
+                        credentialsId: 'goshop-ec2-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
                 ]) {
                     script {
                         env.EC2_HOST = sh(
@@ -44,87 +106,15 @@ pipeline {
                         ).trim()
 
                         if (!env.EC2_HOST || env.EC2_HOST == 'None') {
-                            error('EC2 public IP not found. Check EC2 instance state.')
+                            error('EC2 public IP not found')
                         }
 
-                        echo "Current EC2 Public IP: ${env.EC2_HOST}"
+                        echo "Deploying to EC2: ${env.EC2_HOST}"
                     }
-                }
-            }
-        }
 
-        stage('Test and Build') {
-            parallel {
-                stage('Frontend') {
-                    steps {
-                        dir('frontend') {
-                            sh '''
-                                set -eu
-                                npm ci
-                                npm run lint
-                                npm test --if-present
-                                npm run build
-                            '''
-                        }
-                    }
-                }
-
-                stage('Backend') {
-                    steps {
-                        dir('backend') {
-                            sh '''
-                                set -eu
-                                npm ci
-                                npx prisma generate
-                                npm test --if-present
-                                npm run build
-                            '''
-                        }
-                    }
-                }
-            }
-        }
-
-        stage('Build and Push to ECR') {
-            steps {
-                withCredentials([
-                    string(credentialsId: 'goshop-aws-access-key-id',
-                           variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'goshop-aws-secret-access-key',
-                           variable: 'AWS_SECRET_ACCESS_KEY')
-                ]) {
                     sh '''
-                        set -eu
+                        set -e
 
-                        FRONTEND="$ECR_REGISTRY/$ECR_REPOSITORY:frontend-$BUILD_NUMBER"
-                        BACKEND="$ECR_REGISTRY/$ECR_REPOSITORY:backend-$BUILD_NUMBER"
-
-                        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
-                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
-
-                        docker build -t "$FRONTEND" ./frontend
-                        docker build -t "$BACKEND" ./backend
-
-                        docker push "$FRONTEND"
-                        docker push "$BACKEND"
-
-                        docker logout "$ECR_REGISTRY"
-                    '''
-                }
-            }
-        }
-
-        stage('Deploy to EC2') {
-            steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'goshop-ec2-ssh',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'SSH_USER'
-                    )
-                ]) {
-                    sh '''
-                        set -eu
                         COMMIT=$(git rev-parse HEAD)
 
                         ssh -i "$SSH_KEY" \
@@ -132,20 +122,22 @@ pipeline {
                             -o StrictHostKeyChecking=yes \
                             -o ConnectTimeout=15 \
                             "$SSH_USER@$EC2_HOST" \
-                            "BUILD_TAG_NUMBER='$BUILD_NUMBER' DEPLOY_COMMIT='$COMMIT' ECR_REGISTRY='$ECR_REGISTRY' AWS_DEFAULT_REGION='$AWS_DEFAULT_REGION' FRONTEND_URL='http://$EC2_HOST' bash -s" <<'REMOTE'
-set -eu
+                            "BUILD_NUMBER='$BUILD_NUMBER' DEPLOY_COMMIT='$COMMIT' ECR_REGISTRY='$ECR_REGISTRY' AWS_DEFAULT_REGION='$AWS_DEFAULT_REGION' FRONTEND_URL='http://$EC2_HOST' bash -s" <<'REMOTE'
+
+set -e
+
 cd /home/ubuntu/Go-Shop-Project
 
 if [ -n "$(git status --porcelain)" ]; then
-    echo "ERROR: EC2 repository has uncommitted changes"
+    echo "ERROR: Uncommitted changes on EC2"
     exit 1
 fi
 
 git fetch origin main
 git merge --ff-only "$DEPLOY_COMMIT"
 
-export FRONTEND_IMAGE_TAG="$BUILD_TAG_NUMBER"
-export BACKEND_IMAGE_TAG="$BUILD_TAG_NUMBER"
+export FRONTEND_IMAGE_TAG="$BUILD_NUMBER"
+export BACKEND_IMAGE_TAG="$BUILD_NUMBER"
 export FRONTEND_URL
 
 compose() {
@@ -164,6 +156,7 @@ aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
 compose pull frontend backend
 compose up -d --no-build --no-deps backend frontend
 compose ps
+
 REMOTE
                     '''
                 }
@@ -173,7 +166,7 @@ REMOTE
         stage('Health Check') {
             steps {
                 sh '''
-                    set -eu
+                    set -e
 
                     check_url() {
                         for attempt in $(seq 1 18); do
@@ -183,7 +176,8 @@ REMOTE
                             fi
                             sleep 5
                         done
-                        echo "FAIL: $1"
+
+                        echo "Health check failed: $1"
                         return 1
                     }
 
@@ -196,10 +190,11 @@ REMOTE
 
     post {
         success {
-            echo 'GoShop: build, deployment and health checks passed.'
+            echo 'GoShop deployment successful!'
         }
+
         failure {
-            echo 'GoShop pipeline failed. Check the failed stage.'
+            echo 'GoShop pipeline failed. Check Console Output.'
         }
     }
 }
